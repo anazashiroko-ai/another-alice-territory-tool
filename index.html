@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-L0Rn51oVBBmvomGzFRRebscBL3ARkLLlenqqRtCwNFc='; script-src-attr 'none'; style-src 'unsafe-inline'; connect-src 'none'; img-src 'none'; font-src 'none'; media-src 'none'; object-src 'none'; frame-src 'none'; child-src 'none'; worker-src 'none'; manifest-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-G08i8z1qoJIA9XDpzfP1yMM71i3DcY2f9vnJksk9iCk='; script-src-attr 'none'; style-src 'unsafe-inline'; connect-src 'none'; img-src 'none'; font-src 'none'; media-src 'none'; object-src 'none'; frame-src 'none'; child-src 'none'; worker-src 'none'; manifest-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="color-scheme" content="dark">
 <title>領土戦 戦況分析</title>
 <style>
@@ -377,7 +377,7 @@ body{overflow-x:hidden;}
       floorApplied:bp+rawDelta<0,coefficientUncertain:heavyMin!==heavyMax,
       orderUncertain:dw>0 && dl>0};
   }
-  function replayBpHistory(weekId,wicca,asOf=null){
+  function replayBpHistory(weekId,wicca,asOf=null,initialBP=0){
     const week=getWeek(weekId);
     if(!week || week.weekStatus==='TERRITORY_SUSPENDED') return {ok:false,error:'領土戦停止週または週なし'};
     const ws=activeSnapshots(weekId,wicca,'WEEK_START')[0];
@@ -388,7 +388,8 @@ body{overflow-x:hidden;}
     const startMs=Date.parse(week.weekStart+'T00:00:00');
     const closeMs=Date.parse(weekCloseDate(week)+'T00:00:00');
     if(Date.parse(ws.capturedAt)<startMs || Date.parse(ws.capturedAt)>closeMs) return {ok:false,error:'週初時刻が週の範囲外'};
-    let wins=0,losses=0,bp=0,lower=0,upper=0,lastMs=Date.parse(ws.capturedAt);
+    if(!Number.isFinite(initialBP)||initialBP<0) return {ok:false,error:'初期BPが不正です'};
+    let wins=0,losses=0,bp=initialBP,lower=initialBP,upper=initialBP,lastMs=Date.parse(ws.capturedAt);
     const intervals=[],basis=[historyBasisSnapshot(ws)];
     for(const sn of reports){
       const t=Date.parse(sn.capturedAt), w=sn.wins-ws.wins,l=sn.losses-ws.losses;
@@ -1907,16 +1908,27 @@ body{overflow-x:hidden;}
     const sorted = [...rows].sort((a,b)=> rankMetric(b) - rankMetric(a) || b.netGain - a.netGain);
     sorted.forEach((r,i)=> r.rankSuggested = i+1);
 
-    // 満月ボーナス込み推定順位。
-    // 満月 +350,000BP は確定。迎撃等の最終BPは換算式不明なので比較対象にしない。
-    // ただし通常戦果側のpredictedBPは非公式推定であり、枷状態も自動追跡していないため、最終順位自体は推定のまま。
+    // 満月ボーナスは週初に付与され、その後の戦闘で減少し得るという予測仮説。
+    // 満月抜き予測BPは既存表示・比較・実測検証用に残す。
+    // 履歴型は週初350,000BPから0床を含めて再生。累積型は週末0床の近似。
     const moonBonusBP = MOON_BONUS_BP;
     const moonBonusApplicable = (week.weekStatus==='NORMAL' || week.weekStatus==='SPECIAL_MOON_ITEM');
     const moonTargetEff = effectiveMoonTarget(week);
+    rows.forEach(r=>{
+      r.predictedWithMoon = r.predictedBP;
+      if(moonBonusApplicable && r.wicca===moonTargetEff){
+        if(modelId==='history'){
+          r.moonHistory = replayBpHistory(weekId,r.wicca,null,moonBonusBP);
+          r.predictedWithMoon = r.moonHistory.ok ? r.moonHistory.bp : null;
+        } else {
+          r.predictedWithMoon = Math.max(0,moonBonusBP+r.predictedBP);
+        }
+      }
+    });
+    if(rows.some(r=>r.predictedWithMoon===null)) return null;
     if(moonBonusApplicable){
       const withMoon = rows.map(r=>({ wicca:r.wicca,
-        adjMetric: rankMetric(r) + (r.wicca===moonTargetEff ? moonBonusBP : 0),
-        netGain: r.netGain }));
+        adjMetric:r.predictedWithMoon, netGain:r.netGain }));
       const sortedWithMoon = [...withMoon].sort((a,b)=> b.adjMetric - a.adjMetric || b.netGain - a.netGain);
       const rankWithMoonMap = {};
       sortedWithMoon.forEach((r,i)=> rankWithMoonMap[r.wicca]=i+1);
@@ -2483,14 +2495,14 @@ body{overflow-x:hidden;}
             regressionAssertEqual(JSON.stringify(calc),before,'基本BP・順位は変更しない');
             if(status==='NORMAL'||status==='SPECIAL_MOON_ITEM'){
               const target=status==='NORMAL'?'南':'北';
-              const line=`満月加算済み予測BP(${target}): ${Math.round(calc.byWicca[target].predictedBP+350000).toLocaleString()}`;
+              const line=`満月加算済み予測BP(${target}): ${Math.round(calc.byWicca[target].predictedWithMoon).toLocaleString()}`;
               regressionAssert(text.includes('\n\n'+line+'\n\n満月:'),'4陣営の後に加算済み表示');
             }else regressionAssert(!text.includes('満月加算済み予測BP('),'非適用週は表示なし');
           }
         }
         week.weekStatus='NORMAL';const calc=computeSuggestedRanking(f.weekId,'history');
-        calc.byWicca['南'].predictedBP=170854;
-        regressionAssert(buildReportText(week,calc).includes('満月加算済み予測BP(南): 520,854'),'依頼例の数値');
+        calc.byWicca['南'].predictedWithMoon=170854;
+        regressionAssert(buildReportText(week,calc).includes('満月加算済み予測BP(南): 170,854'),'満月込み再生値を直接出力');
       });
     });
     add('RT1','報告テンプレート：モデル名を満月加算直下へ移し、範囲表記を簡潔化',()=>{
@@ -2771,7 +2783,7 @@ body{overflow-x:hidden;}
         regressionAssert(rejected,'未知モデルを拒否');
       });
     });
-    add('HM1','履歴型：通常・特殊・総満月でも戦闘BPは共通、満月加算だけ分離',()=>{
+    add('HM1','履歴型：満月を週初BPとして再生し、通常・特殊・総満月を分岐',()=>{
       const f=makeHistoryRegressionFixture();
       withRegressionState(f.state,()=>{
         const week=getWeek(f.weekId);
@@ -2780,7 +2792,16 @@ body{overflow-x:hidden;}
           const calc=computeSuggestedRanking(f.weekId);
           regressionAssertApprox(calc.byWicca['東'].predictedBP,6173.744,1e-6,'基本BP維持');
           regressionAssertEqual(calc.moonBonusApplicable,status!=='TOTAL_FULL_MOON','満月分離');
-          if(status==='SPECIAL_MOON_ITEM')regressionAssertEqual(calc.byWicca['北'].rankWithMoon,1,'実効満月対象');
+          if(status==='TOTAL_FULL_MOON'){
+            WICCA.forEach(w=>regressionAssertEqual(calc.byWicca[w].predictedWithMoon,calc.byWicca[w].predictedBP,'総満月は加算なし'));
+          } else {
+            const target=status==='SPECIAL_MOON_ITEM'?'北':'南';
+            const actual=replayBpHistory(f.weekId,target,null,MOON_BONUS_BP);
+            regressionAssert(actual.ok,'満月対象の履歴再生成功');
+            regressionAssertApprox(calc.byWicca[target].predictedWithMoon,actual.bp,1e-6,'週初加算を反映');
+            regressionAssert(calc.byWicca[target].predictedWithMoon<calc.byWicca[target].predictedBP+MOON_BONUS_BP,'後半敗戦により満月が消耗');
+            WICCA.filter(w=>w!==target).forEach(w=>regressionAssertEqual(calc.byWicca[w].predictedWithMoon,calc.byWicca[w].predictedBP,'対象外には加算なし'));
+          }
         }
         week.weekStatus='TERRITORY_SUSPENDED';regressionAssertEqual(replayBpHistory(f.weekId,'東').ok,false,'停止週は再生しない');
       });
@@ -2906,6 +2927,8 @@ body{overflow-x:hidden;}
           for(const w of WICCA){
             const row=r.byWicca[w];
             regressionAssertApprox(row.predictedBP,predictBattlePoint(row.weekWins,row.weekLosses,bpModelCoefficients(id)),1e-6,id+w);
+            const expected=w==='西'?Math.max(0,MOON_BONUS_BP+row.predictedBP):row.predictedBP;
+            regressionAssertApprox(row.predictedWithMoon,expected,1e-6,id+w+'週初満月');
           }
         }
       });
@@ -5043,7 +5066,7 @@ ${common}`;
     });
     lines.push('');
     if(calc.moonBonusApplicable && calc.byWicca[calc.moonTargetEff]){
-      const moonBP=calc.byWicca[calc.moonTargetEff].predictedBP+calc.moonBonusBP;
+      const moonBP=calc.byWicca[calc.moonTargetEff].predictedWithMoon;
       lines.push(`満月加算済み予測BP(${calc.moonTargetEff}): ${Math.round(moonBP).toLocaleString()}`);
       lines.push('');
     }
