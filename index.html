@@ -335,7 +335,7 @@ body{overflow-x:hidden;}
   // 旧係数は保存された既存利用者の設定を維持する。新係数は比較試験用の固定値。
   const BP_MODELS = Object.freeze({legacy:'旧経験式（保存係数）', experimental:'累積型・試験モデル', history:'履歴型0床モデル（実験・区間近似）'});
   const BP_EXPERIMENTAL = Object.freeze({a:8.056, b1:2.559, b2:3.972});
-  const BP_HISTORY = Object.freeze({a:8.056, b1:2.559, b2:10, version:'history-floor-interval-v1'});
+  const BP_HISTORY = Object.freeze({a:8.056, b1:2.559, b2:6.55, version:'history-floor-interval-v1'});
   const BP_VALIDATION_20261003 = Object.freeze([
     {wicca:'東',wins:8247,losses:6855,actualBP:23858},
     {wicca:'西',wins:10097,losses:8007,actualBP:61150},
@@ -520,7 +520,7 @@ body{overflow-x:hidden;}
     return sn;
   }
   function historyModelDescription(calc=null){
-    let text='履歴型0床モデル（実験・history-floor-interval-v1）：a=8.056、b1=2.559、b2=10固定。週初BP=0から観測を時系列再生し、区間ごとに max(0, 前回BP+ΔBP)。敗北直前W<Lの敗北を重敗北と仮定。通常/重敗北数が不明な区間は最小〜最大重敗北数の中点を近似に使う。戦闘ごとの0床の厳密再現ではない。範囲は順序不明に対する安全側の包絡で、信頼区間や到達可能両端ではない。観測を増やすと近似値も変わる。';
+    let text='履歴型0床モデル（実験・history-floor-interval-v1）：a=8.056、b1=2.559、b2=6.55固定。週初BP=0から観測を時系列再生し、区間ごとに max(0, 前回BP+ΔBP)。敗北直前W<Lの敗北を重敗北と仮定。通常/重敗北数が不明な区間は最小〜最大重敗北数の中点を近似に使う。戦闘ごとの0床の厳密再現ではない。範囲は順序不明に対する安全側の包絡で、信頼区間や到達可能両端ではない。観測を増やすと近似値も変わる。';
     if(calc) text+='\n'+REPORT_ORDER.map(w=>{
       const r=calc.byWicca[w],h=r.history;
       return h ? `${w}: ${h.intervals.length}区間 / 0床${h.floorCount}区間 / 重敗北${h.heavyMin}〜${h.heavyMax}件 / 順序不明${h.orderUncertainCount}区間 / 安全側範囲${Math.floor(h.lower)}〜${Math.ceil(h.upper)}BP${h.baselineLate?' / 週初取得が月曜0:00と不一致':''}${h.archivedCount?` / 計算対象外の旧・訂正記録${h.archivedCount}件あり`:''}` : '';
@@ -2565,7 +2565,7 @@ body{overflow-x:hidden;}
         regressionAssert(html.includes(`data-obs-edit="${sn.id}"`),'個別復帰保持');
       });
     });
-    add('HR1','一括復帰：旧版の途中無効REPORTを復帰し、東6174BPを再現',()=>{
+    add('HR1','一括復帰：旧版の途中無効REPORTを復帰し、東16103BPを再現',()=>{
       const f=makeHistoryRegressionFixture();
       withRegressionState(f.state,()=>{
         const reports=activeSnapshots(f.weekId,'東','REPORT');reports.slice(1).forEach(s=>s.isActive=false);
@@ -2575,7 +2575,7 @@ body{overflow-x:hidden;}
         regressionAssertEqual(plan.ids.length,8,'途中8件');
         regressionAssert(!!observationRecoveryWarning(f.weekId),'警告あり');
         applyObservationRecovery(f.weekId,plan.ids);
-        regressionAssertApprox(replayBpHistory(f.weekId,'東').bp,6173.744,1e-7,'履歴再生');
+        regressionAssertApprox(replayBpHistory(f.weekId,'東').bp,16102.816,1e-7,'履歴再生');
         regressionAssertEqual(observationRecoveryWarning(f.weekId),'','警告解消');
       });
     });
@@ -2645,16 +2645,17 @@ body{overflow-x:hidden;}
     add('HF2','履歴型：重敗北の既決係数を後の勝利で再分類しない',()=>{
       const a=historyInterval(0,5,0,2,100);
       regressionAssertEqual(a.heavyMin,2,'全敗北が重い');
-      regressionAssertEqual(a.bp,80,'重敗北減点');
-      regressionAssertApprox(historyInterval(0,7,10,0,a.bp).bp,160.56,1e-8,'勝利超過に戻っても過去減点は固定');
+      regressionAssertApprox(a.bp,86.9,1e-8,'重敗北減点');
+      regressionAssertApprox(historyInterval(0,7,10,0,a.bp).bp,167.46,1e-8,'勝利超過に戻っても過去減点は固定');
     });
-    add('HF3','履歴型：10/17東の区間近似6173.744BPを再現',()=>{
+    add('HF3','履歴型：10/17東の区間近似16102.816BPを再現',()=>{
       const f=makeHistoryRegressionFixture();
       withRegressionState(f.state,()=>{
         const h=replayBpHistory(f.weekId,'東');
-        regressionAssert(h.ok,'再生成功');regressionAssertApprox(h.bp,6173.744,1e-6,'東・区間末0床近似');
+        regressionAssert(h.ok,'再生成功');regressionAssertApprox(h.bp,16102.816,1e-6,'東・区間末0床近似');
         h.intervals.slice(1).forEach(s=>{regressionAssertEqual(s.heavyMin,s.dl,'重敗北最小');regressionAssertEqual(s.heavyMax,s.dl,'重敗北最大');});
-        regressionAssert(h.lower<=6659&&h.upper>=6659,'実測は安全側包絡内（独立検証ではない）');
+        regressionAssertApprox(h.lower,16102.816,1e-6,'この疎な観測列では実測6659は包絡外');
+        regressionAssertApprox(h.upper,33028.472,1e-6,'順序不明の上限');
       });
     });
     add('HF4','履歴型：小規模全順列で敗北直前判定の件数範囲・BP包絡を検証',()=>{
@@ -2708,7 +2709,7 @@ body{overflow-x:hidden;}
       const f=makeHistoryRegressionFixture();
       withRegressionState(f.state,()=>{
         const before=replayBpHistory(f.weekId,'東').bp,n=activeSnapshots(f.weekId,'東','REPORT').length;
-        upsertObservation(f.weekId,'東','REPORT','2026-10-16T18:54:00+09:00',105900,155238);
+        upsertObservation(f.weekId,'東','REPORT','2026-10-17T22:40:00+09:00',108160,156391);
         regressionAssertEqual(activeSnapshots(f.weekId,'東','REPORT').length,n,'有効観測数維持');
         regressionAssertEqual(state.snapshots.filter(s=>s.wicca==='東'&&!s.isActive).length,1,'訂正元を保持');
         regressionAssert(replayBpHistory(f.weekId,'東').bp!==before,'後続再計算で予測が変化');
@@ -2739,7 +2740,7 @@ body{overflow-x:hidden;}
       const f=makeHistoryRegressionFixture();
       withRegressionState(f.state,()=>{
         const v=captureBpValidation(f.weekId,'東','2026-10-17T22:40:00+09:00',6659),frozen=JSON.stringify(v);
-        regressionAssertApprox(v.predictions.history.error,-485.256,1e-6,'保存誤差');
+        regressionAssertApprox(v.predictions.history.error,9443.816,1e-6,'保存誤差');
         state.config.bpEstimateCoeffA=99;
         upsertObservation(f.weekId,'東','REPORT','2026-10-16T18:54:00+09:00',105900,155238);
         regressionAssertEqual(JSON.stringify(v),frozen,'入力訂正後も固定');
@@ -2765,7 +2766,7 @@ body{overflow-x:hidden;}
         regressionAssertEqual(payload.state.bpValidations.length,1,'実測検証を共有');
         withRegressionState(payload.state,()=>withRegressionSelection(payload.focusWeekId,()=>{
           regressionAssertEqual(buildAnalysisDataContext(),before,'分析文を同一再現');
-          regressionAssertApprox(replayBpHistory(payload.focusWeekId,'東').bp,6173.744,1e-6,'共有後のBP');
+          regressionAssertApprox(replayBpHistory(payload.focusWeekId,'東').bp,16102.816,1e-6,'共有後のBP');
         }));
         const restored=parseBackupJsonText(JSON.stringify(buildBackupFileObject()));
         regressionAssertEqual(JSON.stringify(restored.bpValidations),JSON.stringify(state.bpValidations),'JSONバックアップで検証記録保持');
@@ -2790,7 +2791,7 @@ body{overflow-x:hidden;}
         for(const status of ['NORMAL','SPECIAL_MOON_ITEM','TOTAL_FULL_MOON']){
           week.weekStatus=status;week.actualMoonTarget='北';
           const calc=computeSuggestedRanking(f.weekId);
-          regressionAssertApprox(calc.byWicca['東'].predictedBP,6173.744,1e-6,'基本BP維持');
+          regressionAssertApprox(calc.byWicca['東'].predictedBP,16102.816,1e-6,'基本BP維持');
           regressionAssertEqual(calc.moonBonusApplicable,status!=='TOTAL_FULL_MOON','満月分離');
           if(status==='TOTAL_FULL_MOON'){
             WICCA.forEach(w=>regressionAssertEqual(calc.byWicca[w].predictedWithMoon,calc.byWicca[w].predictedBP,'総満月は加算なし'));
@@ -5124,7 +5125,7 @@ ${common}`;
       <div class="note">旧モデルを維持したまま、新しい経験係数を試せます。切替は戦況・レポート・ChatGPT相談へ共通で適用されます。いずれも公式式ではありません。</div>
       <label class="twt-label" for="settings-bp-model">使用モデル</label>
       <select id="settings-bp-model" style="width:100%;">${bpModelOptionsHtml(selectedBpModel())}</select>
-      <div class="note" style="margin-top:7px;">旧式の現在の保存係数 a=${c.bpEstimateCoeffA}, b1=${c.bpEstimateCoeffB1}, b2=${c.bpEstimateCoeffB2}（以前のアプリ既定値8.06/0.26/2.68を維持）。研究資料上の詳細旧係数は8.056/0.257/2.678です。旧式係数は下で編集できます。試験モデルは固定 a=8.056, b1=2.559, b2=3.972。履歴型は固定 a=8.056, b1=2.559, b2=10・区間末0床近似。観測追加・訂正後は時系列を再計算します。累積型2種は BP ≈ a×勝数 − b1×min(敗数,勝数) − b2×max(0,敗数−勝数)。</div>
+      <div class="note" style="margin-top:7px;">旧式の現在の保存係数 a=${c.bpEstimateCoeffA}, b1=${c.bpEstimateCoeffB1}, b2=${c.bpEstimateCoeffB2}（以前のアプリ既定値8.06/0.26/2.68を維持）。研究資料上の詳細旧係数は8.056/0.257/2.678です。旧式係数は下で編集できます。試験モデルは固定 a=8.056, b1=2.559, b2=3.972。履歴型は固定 a=8.056, b1=2.559, b2=6.55・区間末0床近似。観測追加・訂正後は時系列を再計算します。累積型2種は BP ≈ a×勝数 − b1×min(敗数,勝数) − b2×max(0,敗数−勝数)。</div>
       <div class="twt-row"><div style="flex:2">旧式 a（集計上の経験係数）</div><div><input type="number" step="0.001" id="bp-coeff-a" value="${c.bpEstimateCoeffA}"></div></div>
       <div class="twt-row"><div style="flex:2">b1（敗数≤勝数の間、1敗あたりの減点）</div><div><input type="number" step="0.001" id="bp-coeff-b1" value="${c.bpEstimateCoeffB1}"></div></div>
       <div class="twt-row"><div style="flex:2">b2（敗数が勝数を超えた分、1敗あたりの減点）</div><div><input type="number" step="0.001" id="bp-coeff-b2" value="${c.bpEstimateCoeffB2}"></div></div>
